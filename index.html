@@ -1,0 +1,2104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Cryo Polariscope</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #071019;
+    --panel: rgba(10, 22, 34, 0.86);
+    --panel-border: rgba(118, 196, 232, 0.28);
+    --text: #e2f2fa;
+    --muted: #7aa0b8;
+    --cyan: #38e8ff;
+    --emerald: #46f7b0;
+    --amber: #ffb84d;
+    --violet: #b78cff;
+    --danger: #ff596e;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  #gameCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: default;
+  }
+
+  /* Top HUD with prominent Move Counter */
+  .hud-top {
+    position: fixed;
+    top: 12px;
+    left: 16px;
+    right: 16px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
+    pointer-events: none;
+    z-index: 12;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  .hud-top.hidden, .hud-bottom.hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-10px);
+  }
+  .hud-bottom.hidden { transform: translateY(10px); }
+  .hud-left { display: flex; align-items: center; justify-content: flex-start; gap: 8px; pointer-events: auto; }
+  .hud-center { display: flex; align-items: center; justify-content: center; position: relative; pointer-events: auto; }
+  .hud-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+
+  .glass-pill {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    backdrop-filter: blur(11px);
+    -webkit-backdrop-filter: blur(11px);
+    border-radius: 12px;
+    padding: 7px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .vault-badge {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+  }
+  .vault-code {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    color: var(--cyan);
+    text-transform: uppercase;
+  }
+  .vault-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #eef9ff;
+  }
+
+  /* Hero Move Counter Pill */
+  .move-counter {
+    background: linear-gradient(180deg, rgba(16, 34, 52, 0.94) 0%, rgba(9, 20, 31, 0.94) 100%);
+    border: 1.5px solid rgba(56, 232, 255, 0.42);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 24px rgba(56, 232, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    padding: 7px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+    position: relative;
+  }
+  .move-counter.low {
+    border-color: rgba(255, 184, 77, 0.72);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 22px rgba(255, 184, 77, 0.2);
+  }
+  .move-counter.critical {
+    border-color: rgba(255, 89, 110, 0.85);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 26px rgba(255, 89, 110, 0.34);
+  }
+  .move-counter.refund-pulse {
+    border-color: var(--emerald);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 34px rgba(70, 247, 176, 0.5);
+    transform: scale(1.06);
+  }
+  .move-counter.spend-pulse {
+    transform: scale(0.96);
+  }
+  .mc-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.05;
+    min-width: 58px;
+  }
+  .mc-label {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .mc-val {
+    font-size: 24px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #f2fbff;
+    text-shadow: 0 0 14px rgba(56, 232, 255, 0.3);
+  }
+  .mc-val.low { color: var(--amber); text-shadow: 0 0 14px rgba(255, 184, 77, 0.4); }
+  .mc-val.critical { color: var(--danger); text-shadow: 0 0 16px rgba(255, 89, 110, 0.55); }
+  .mc-val.bridges { font-size: 18px; color: var(--cyan); }
+  .mc-val.bridges.done { color: var(--emerald); text-shadow: 0 0 14px rgba(70, 247, 176, 0.55); }
+  .divider {
+    width: 1px;
+    height: 28px;
+    background: rgba(118, 196, 232, 0.22);
+  }
+
+  /* Floating -1 / +1 refund badge beside move counter */
+  .move-toast {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    padding: 3px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    animation: toastPop 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  }
+  .move-toast.spend {
+    color: #ffd3a8;
+    background: rgba(65, 36, 14, 0.88);
+    border: 1px solid rgba(255, 184, 77, 0.55);
+  }
+  .move-toast.refund {
+    color: #e8fff6;
+    background: rgba(12, 68, 48, 0.94);
+    border: 1px solid rgba(70, 247, 176, 0.85);
+    box-shadow: 0 0 20px rgba(70, 247, 176, 0.45);
+  }
+  @keyframes toastPop {
+    0%   { opacity: 0; transform: translate(-50%, -6px) scale(0.86); }
+    18%  { opacity: 1; transform: translate(-50%, 0px) scale(1.06); }
+    72%  { opacity: 1; transform: translate(-50%, 4px) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, 14px) scale(0.92); }
+  }
+
+  button.hud-btn {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease, color 0.15s ease;
+  }
+  button.hud-btn:hover {
+    border-color: rgba(56, 232, 255, 0.65);
+    background: rgba(20, 42, 60, 0.94);
+    color: #fff;
+  }
+  button.hud-btn:active { transform: translateY(1px) scale(0.98); }
+  button.hud-btn.muted { color: var(--muted); }
+  button.hud-btn svg { width: 14px; height: 14px; display: block; }
+
+  /* Bottom HUD */
+  .hud-bottom {
+    position: fixed;
+    bottom: 12px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    pointer-events: none;
+    z-index: 12;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  .legend-pill {
+    pointer-events: auto;
+    gap: 13px;
+    padding: 6px 14px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 6px; color: #d3e8f2; }
+  .leg-swatch {
+    width: 17px; height: 17px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 8px currentColor;
+  }
+  .leg-swatch::after {
+    content: "";
+    width: 10px; height: 2px;
+    background: currentColor;
+    border-radius: 2px;
+    transform: rotate(var(--ang, 0deg));
+  }
+  .controls-pill {
+    pointer-events: auto;
+    padding: 6px 13px;
+    font-size: 11px;
+    color: #a8cadc;
+    gap: 12px;
+  }
+  .kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #eef9ff;
+    font-size: 10px;
+    font-weight: 700;
+    margin-right: 4px;
+  }
+
+  /* Overlays */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, rgba(6, 15, 24, 0.25) 0%, rgba(4, 10, 17, 0.74) 100%);
+    backdrop-filter: blur(2.5px);
+    -webkit-backdrop-filter: blur(2.5px);
+    opacity: 1;
+    transition: opacity 0.35s ease;
+  }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .title-card {
+    text-align: center;
+    padding: 36px 46px 32px;
+    border-radius: 18px;
+    background: rgba(9, 20, 32, 0.8);
+    border: 1px solid rgba(105, 212, 245, 0.34);
+    box-shadow: 0 28px 82px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    max-width: 520px;
+    width: calc(100% - 32px);
+  }
+  .eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    color: var(--cyan);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .title-card h1 {
+    font-size: clamp(30px, 5vw, 44px);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f4fbff;
+    text-shadow: 0 0 28px rgba(56, 232, 255, 0.45);
+    line-height: 1.05;
+    margin-bottom: 12px;
+  }
+  .title-sub {
+    font-size: 14px;
+    color: #a1c6db;
+    line-height: 1.55;
+    margin-bottom: 24px;
+  }
+  .title-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #27c8e6 0%, #3ef2d6 100%);
+    color: #031520;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 30px;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow: 0 0 26px rgba(56, 232, 255, 0.42), 0 8px 24px rgba(0, 0, 0, 0.35);
+    transition: transform 0.14s ease, box-shadow 0.18s ease, filter 0.18s ease;
+  }
+  .btn-primary:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+    box-shadow: 0 0 36px rgba(56, 232, 255, 0.62), 0 10px 28px rgba(0, 0, 0, 0.4);
+  }
+  .btn-primary:active { transform: translateY(1px) scale(0.98); }
+  .btn-ghost {
+    background: rgba(18, 36, 54, 0.76);
+    color: #d3ebf7;
+    border: 1px solid rgba(118, 196, 232, 0.34);
+    border-radius: 10px;
+    padding: 11px 20px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .btn-ghost:hover {
+    border-color: rgba(56, 232, 255, 0.68);
+    background: rgba(25, 50, 74, 0.88);
+  }
+  .controls-row {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 22px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: #82a9bf;
+  }
+
+  /* Vault selector */
+  .modal-card {
+    padding: 24px 26px;
+    border-radius: 16px;
+    background: rgba(9, 20, 32, 0.94);
+    border: 1px solid rgba(110, 205, 240, 0.34);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    width: min(620px, calc(100% - 32px));
+  }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .modal-head h2 { font-size: 16px; letter-spacing: 0.14em; text-transform: uppercase; color: #eef9ff; }
+  .vault-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+    gap: 10px;
+  }
+  .vault-tile {
+    background: rgba(16, 32, 48, 0.8);
+    border: 1px solid rgba(118, 196, 232, 0.22);
+    border-radius: 10px;
+    padding: 12px 11px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+  }
+  .vault-tile:hover {
+    border-color: rgba(56, 232, 255, 0.68);
+    background: rgba(24, 48, 70, 0.94);
+    transform: translateY(-2px);
+  }
+  .vault-tile.current { border-color: var(--cyan); box-shadow: 0 0 18px rgba(56, 232, 255, 0.24); }
+  .vault-tile.solved { border-color: rgba(70, 247, 176, 0.55); }
+  .vt-num { font-size: 10px; font-weight: 700; letter-spacing: 0.16em; color: var(--cyan); margin-bottom: 3px; }
+  .vt-name { font-size: 13px; font-weight: 600; color: #ecf8ff; }
+  .vt-meta { font-size: 10px; color: var(--muted); margin-top: 4px; }
+  .vt-stars { margin-top: 6px; font-size: 12px; letter-spacing: 2px; color: #2b4759; }
+  .vt-stars .on { color: #54f5ff; text-shadow: 0 0 8px rgba(84, 245, 255, 0.7); }
+
+  /* Clear & Fail cards */
+  .status-card {
+    text-align: center;
+    padding: 30px 38px 28px;
+    border-radius: 16px;
+    background: rgba(8, 20, 32, 0.9);
+    border: 1px solid rgba(70, 247, 176, 0.52);
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.68), 0 0 42px rgba(56, 232, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    max-width: 420px;
+    width: calc(100% - 32px);
+  }
+  .status-card.fail {
+    border-color: rgba(255, 89, 110, 0.62);
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.68), 0 0 42px rgba(255, 89, 110, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .status-eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    color: var(--emerald);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .status-card.fail .status-eyebrow { color: var(--danger); }
+  .status-card h2 { font-size: 24px; letter-spacing: 0.05em; color: #f4fcff; margin-bottom: 10px; }
+  .clear-diamonds { font-size: 28px; letter-spacing: 8px; margin: 8px 0 12px; color: #264354; }
+  .clear-diamonds .on { color: #54f5ff; text-shadow: 0 0 14px rgba(84, 245, 255, 0.85); }
+  .status-stats { font-size: 13px; color: #9fc6dc; margin-bottom: 22px; font-variant-numeric: tabular-nums; line-height: 1.5; }
+
+  @media (max-width: 820px) {
+    .hud-top { top: 8px; left: 8px; right: 8px; grid-template-columns: auto 1fr auto; gap: 6px; }
+    .hud-bottom { bottom: 8px; left: 8px; right: 8px; flex-direction: column; align-items: stretch; gap: 6px; }
+    .legend-pill, .controls-pill { justify-content: center; flex-wrap: wrap; padding: 5px 10px; }
+    .vault-name, .btn-label { display: none; }
+    .move-counter { padding: 6px 14px; gap: 10px; }
+    .mc-val { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<!-- Top HUD -->
+<div class="hud-top hidden" id="hudTop">
+  <div class="hud-left">
+    <div class="glass-pill">
+      <div class="vault-badge">
+        <span class="vault-code" id="hudVaultCode">LEVEL 01 / 08</span>
+        <span class="vault-name" id="hudVaultName">Dual Bridge</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-center">
+    <div class="move-counter" id="moveCounterBox">
+      <div class="mc-block">
+        <span class="mc-label">Moves Left</span>
+        <span class="mc-val" id="hudMoves">7</span>
+      </div>
+      <div class="divider"></div>
+      <div class="mc-block">
+        <span class="mc-label">Matches</span>
+        <span class="mc-val bridges" id="hudBridges">0/7</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-right">
+    <button class="hud-btn" id="btnReset" title="Reset Vault (R)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      <span class="btn-label">Reset</span>
+    </button>
+    <button class="hud-btn" id="btnVaults" title="Vault Directory (Esc)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <span class="btn-label">Vaults</span>
+    </button>
+    <button class="hud-btn" id="btnMute" title="Toggle Sound (M)">
+      <svg id="muteIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- Bottom HUD -->
+<div class="hud-bottom hidden" id="hudBottom">
+  <div class="glass-pill legend-pill">
+    <span class="leg-item"><span class="leg-swatch" style="color:#38e8ff;--ang:0deg"></span>0°</span>
+    <span class="leg-item"><span class="leg-swatch" style="color:#46f7b0;--ang:-45deg"></span>45°</span>
+    <span class="leg-item"><span class="leg-swatch" style="color:#ffb84d;--ang:90deg"></span>90°</span>
+    <span class="leg-item"><span class="leg-swatch" style="color:#b78cff;--ang:45deg"></span>135°</span>
+  </div>
+  <div class="glass-pill controls-pill">
+    <span><span class="kbd">Click</span>+45°</span>
+    <span><span class="kbd">Q</span>/<span class="kbd">E</span>Rotate ±45°</span>
+    <span><span class="kbd">Arrows</span>Select</span>
+    <span><span class="kbd">Exact Match</span>+1 Refund</span>
+  </div>
+</div>
+
+<!-- Title Overlay -->
+<div class="overlay" id="titleOverlay">
+  <div class="title-card">
+    <div class="eyebrow">Sub-Zero Optical Array</div>
+    <h1>Cryo Polariscope</h1>
+    <p class="title-sub">Rotate cross-filter frost-valves in 45° steps to ignite glowing stress lines across every glass bridge. Each turn costs <strong>-1 move</strong>; an exact bridge match refunds <strong>+1</strong>.</p>
+    <div class="title-actions">
+      <button class="btn-primary" id="btnStart">Enter Vault</button>
+      <button class="btn-ghost" id="btnTitleVaults">Select Vault</button>
+    </div>
+    <div class="controls-row">
+      <span><span class="kbd">Click</span>Rotate Valve</span>
+      <span><span class="kbd">Q</span>-45°</span>
+      <span><span class="kbd">E</span>+45°</span>
+      <span><span class="kbd">R</span>Reset</span>
+    </div>
+  </div>
+</div>
+
+<!-- Vault Selector -->
+<div class="overlay hidden" id="vaultsOverlay">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>Cryo Vault Directory</h2>
+      <button class="hud-btn" id="btnCloseVaults">Close</button>
+    </div>
+    <div class="vault-grid" id="vaultGrid"></div>
+  </div>
+</div>
+
+<!-- Vault Cleared Overlay -->
+<div class="overlay hidden" id="clearOverlay">
+  <div class="status-card">
+    <div class="status-eyebrow" id="clearEyebrow">Containment Seal Unlocked</div>
+    <h2 id="clearTitle">Vault 01 Cleared</h2>
+    <div class="clear-diamonds" id="clearDiamonds"></div>
+    <div class="status-stats" id="clearStats"></div>
+    <div class="title-actions">
+      <button class="btn-primary" id="btnNextVault">Next Vault</button>
+      <button class="btn-ghost" id="btnReplayVault">Replay</button>
+    </div>
+  </div>
+</div>
+
+<!-- Out of Moves Overlay -->
+<div class="overlay hidden" id="failOverlay">
+  <div class="status-card fail">
+    <div class="status-eyebrow">Thermal Pressure Depleted</div>
+    <h2 id="failTitle">Out of Moves</h2>
+    <div class="status-stats" id="failStats"></div>
+    <div class="title-actions">
+      <button class="btn-primary" id="btnRetryFail">Retry Vault</button>
+      <button class="btn-ghost" id="btnFailVaults">Vaults</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // POLARIZATION CONSTANTS & COLORS
+  // =========================================================================
+  const POL_ANGLES = [0, 45, 90, 135];
+  const POL_COLORS = {
+    0:   { hex: '#38e8ff', rgb: [56, 232, 255],  label: '0°' },
+    45:  { hex: '#46f7b0', rgb: [70, 247, 176],  label: '45°' },
+    90:  { hex: '#ffb84d', rgb: [255, 184, 77],  label: '90°' },
+    135: { hex: '#b78cff', rgb: [183, 140, 255], label: '135°' }
+  };
+
+  function mod180(a) {
+    return ((Math.round(a) % 180) + 180) % 180;
+  }
+
+  function mod180Float(a) {
+    const r = a % 180;
+    return r < 0 ? r + 180 : r;
+  }
+
+  function angleDiffFloat(a, b) {
+    const d = Math.abs(mod180Float(a) - mod180Float(b));
+    return Math.min(d, 180 - d);
+  }
+
+  function angleDiff(a, b) {
+    const d = Math.abs(mod180(a) - mod180(b));
+    return Math.min(d, 180 - d);
+  }
+
+  function polColor(a) {
+    return POL_COLORS[mod180(a)] || POL_COLORS[0];
+  }
+
+  // =========================================================================
+  // 8 HAND-TUNED CRYO VAULT GRIDS (Cross-filter frost-valves + glass bridges)
+  // =========================================================================
+  // Each vault specifies:
+  //   cols, rows, moves (starting budget), targetAngle (anchor orientation),
+  //   anchors: [[c,r], ...] bolted reference valves locked at targetAngle,
+  //   angles: initial angle index (0=0°, 1=45°, 2=90°, 3=135°) per row-major cell,
+  //   cutBridges: optional list of ['c1,r1-c2,r2'] removed bridges for architectural shape.
+  //
+  // Refund rule:
+  //   Every rotation costs -1 move.
+  //   If that rotation creates >= 1 NEW exact bridge match (diff 0°), +1 move is refunded
+  //   (strictly +1 max per turn — never farms infinite moves!).
+  const VAULTS = [
+    {
+      id: 1, name: 'Dual Bridge', cols: 3, rows: 2, moves: 7, targetAngle: 0,
+      anchors: [[0, 0]],
+      angles: [
+        0, 1, 2,
+        1, 2, 3
+      ],
+      cutBridges: []
+    },
+    {
+      id: 2, name: 'Cryo Lattice', cols: 3, rows: 3, moves: 8, targetAngle: 45,
+      anchors: [[1, 1]],
+      angles: [
+        2, 3, 2,
+        0, 1, 3,
+        3, 0, 2
+      ],
+      cutBridges: []
+    },
+    {
+      id: 3, name: 'Twin Anchors', cols: 3, rows: 3, moves: 7, targetAngle: 90,
+      anchors: [[0, 0], [2, 2]],
+      angles: [
+        2, 1, 0,
+        3, 0, 1,
+        0, 3, 2
+      ],
+      cutBridges: ['0,1-1,1', '1,1-2,1']
+    },
+    {
+      id: 4, name: 'Cross Manifold', cols: 4, rows: 3, moves: 9, targetAngle: 135,
+      anchors: [[0, 1], [3, 1]],
+      angles: [
+        1, 2, 0, 2,
+        3, 1, 0, 3,
+        2, 0, 1, 2
+      ],
+      cutBridges: []
+    },
+    {
+      id: 5, name: 'Stress Matrix', cols: 4, rows: 3, moves: 8, targetAngle: 0,
+      anchors: [[1, 0], [2, 2]],
+      angles: [
+        2, 0, 1, 2,
+        1, 3, 2, 1,
+        2, 1, 0, 3
+      ],
+      cutBridges: ['1,1-2,1']
+    },
+    {
+      id: 6, name: 'Deep Chamber', cols: 4, rows: 4, moves: 11, targetAngle: 45,
+      anchors: [[0, 0], [3, 3], [1, 2]],
+      angles: [
+        1, 2, 3, 0,
+        0, 3, 2, 3,
+        3, 1, 3, 0,
+        2, 3, 2, 1
+      ],
+      cutBridges: ['1,1-2,1', '1,2-2,2']
+    },
+    {
+      id: 7, name: 'Polar Cascade', cols: 4, rows: 4, moves: 9, targetAngle: 90,
+      anchors: [[1, 1], [2, 2]],
+      angles: [
+        0, 1, 3, 0,
+        3, 2, 0, 1,
+        1, 0, 2, 3,
+        0, 3, 1, 0
+      ],
+      cutBridges: ['0,0-1,0', '2,3-3,3']
+    },
+    {
+      id: 8, name: 'Core Vault', cols: 5, rows: 4, moves: 12, targetAngle: 135,
+      anchors: [[0, 0], [4, 0], [2, 2], [4, 3]],
+      angles: [
+        3, 2, 1, 2, 3,
+        0, 1, 2, 0, 1,
+        1, 0, 3, 1, 0,
+        2, 1, 0, 2, 3
+      ],
+      cutBridges: ['1,1-1,2', '3,1-3,2']
+    }
+  ];
+
+  // =========================================================================
+  // PROCEDURAL WEB AUDIO FOLEY
+  // =========================================================================
+  const AudioFX = (() => {
+    let ctx = null;
+    let muted = false;
+    let droneGain = null;
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC();
+        const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        droneGain = ctx.createGain();
+        o1.type = 'sine'; o1.frequency.value = 55;
+        o2.type = 'triangle'; o2.frequency.value = 82.4;
+        lp.type = 'lowpass'; lp.frequency.value = 135;
+        droneGain.gain.value = 0.022;
+        o1.connect(lp); o2.connect(lp); lp.connect(droneGain); droneGain.connect(ctx.destination);
+        o1.start(); o2.start();
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return ctx;
+    }
+
+    function playRotate(dir = 1) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = 'triangle';
+      const base = dir > 0 ? 440 : 390;
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.065);
+      g.gain.setValueAtTime(0.095, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(g); g.connect(c.destination);
+      osc.start(now); osc.stop(now + 0.075);
+
+      // Subtle frosted pneumatic hiss
+      const buf = c.createBuffer(1, Math.floor(c.sampleRate * 0.045), c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      const src = c.createBufferSource(); src.buffer = buf;
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2400;
+      const ng = c.createGain(); ng.gain.setValueAtTime(0.032, now); ng.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      src.connect(hp); hp.connect(ng); ng.connect(c.destination);
+      src.start(now);
+    }
+
+    function playMatchRefund(matchCount = 1) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const scale = [523.25, 659.25, 783.99, 987.77, 1046.5];
+      const f = scale[Math.min(scale.length - 1, matchCount)];
+      [f, f * 1.5].forEach((freq, i) => {
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, now + i * 0.035);
+        g.gain.setValueAtTime(0.001, now + i * 0.035);
+        g.gain.linearRampToValueAtTime(i === 0 ? 0.12 : 0.055, now + i * 0.035 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.035 + 0.42);
+        osc.connect(g); g.connect(c.destination);
+        osc.start(now + i * 0.035); osc.stop(now + i * 0.035 + 0.45);
+      });
+    }
+
+    function playBreak() {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(115, now + 0.11);
+      g.gain.setValueAtTime(0.07, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(g); g.connect(c.destination);
+      osc.start(now); osc.stop(now + 0.125);
+    }
+
+    function playVaultClear() {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      const sub = c.createOscillator();
+      const sg = c.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(108, now);
+      sub.frequency.exponentialRampToValueAtTime(38, now + 0.78);
+      sg.gain.setValueAtTime(0.18, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
+      sub.connect(sg); sg.connect(c.destination);
+      sub.start(now); sub.stop(now + 0.9);
+      [523.25, 659.25, 783.99, 987.77, 1318.5].forEach((f, idx) => {
+        const t = now + 0.07 + idx * 0.08;
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.095, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+        osc.connect(g); g.connect(c.destination);
+        osc.start(t); osc.stop(t + 0.96);
+      });
+    }
+
+    function playFail() {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime;
+      [260, 210, 155].forEach((f, idx) => {
+        const t = now + idx * 0.11;
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 540;
+        g.gain.setValueAtTime(0.055, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        osc.connect(lp); lp.connect(g); g.connect(c.destination);
+        osc.start(t); osc.stop(t + 0.27);
+      });
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      if (droneGain && ctx) droneGain.gain.setTargetAtTime(muted ? 0 : 0.022, ctx.currentTime, 0.08);
+      return muted;
+    }
+
+    return { ensure, playRotate, playMatchRefund, playBreak, playVaultClear, playFail, toggleMute };
+  })();
+
+  // =========================================================================
+  // GAME STATE
+  // =========================================================================
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  let viewW = 1280, viewH = 720, dpr = 1;
+  let bench = { x: 0, y: 0, w: 0, h: 0, step: 110, cols: 3, rows: 3 };
+  let grainCanvas = null;
+
+  let mode = 'title'; // 'title' | 'playing' | 'cleared' | 'failed'
+  let currentVaultIdx = 0;
+  let valves = [];   // [{ c, r, logicalAngle, targetAngle, animAngle, locked, flash, pulse }]
+  let bridges = [];  // [{ a, b, horizontal, diff, matchFlash, stressLevel }]
+  let selectedIdx = 0;
+  let hoveredIdx = -1;
+  let movesLeft = 0;
+  let maxMoves = 0;
+  let turnsTaken = 0;
+  let refundsEarned = 0;
+  let solvedTimer = 0;
+  let unlockWave = 0;
+  let screenShake = 0;
+  let time = 0;
+  let lastTs = 0;
+
+  let particles = [];
+  let floatingPopups = []; // Canvas +1 / MATCH popups over newly aligned bridges
+  let vaporClouds = [];
+  let iceMotes = [];
+
+  let progress = {}; // vaultId -> { stars, bestMovesLeft }
+  try {
+    const saved = localStorage.getItem('cryo_polariscope_valves_v1');
+    if (saved) progress = JSON.parse(saved);
+  } catch (_) {}
+  function saveProgress() {
+    try { localStorage.setItem('cryo_polariscope_valves_v1', JSON.stringify(progress)); } catch (_) {}
+  }
+
+  // Title background animated demo
+  let demoValves = [], demoBridges = [], demoTimer = 0, demoStep = 0;
+
+  // =========================================================================
+  // VAULT LOADING & BRIDGE BUILDER
+  // =========================================================================
+  function bridgeKey(c1, r1, c2, r2) {
+    if (c1 > c2 || (c1 === c2 && r1 > r2)) return `${c2},${r2}-${c1},${r1}`;
+    return `${c1},${r1}-${c2},${r2}`;
+  }
+
+  function buildNetwork(v) {
+    const anchorSet = new Set(v.anchors.map(([c, r]) => `${c},${r}`));
+    const cutSet = new Set((v.cutBridges || []).map(s => {
+      const [p1, p2] = s.split('-');
+      const [c1, r1] = p1.split(',').map(Number);
+      const [c2, r2] = p2.split(',').map(Number);
+      return bridgeKey(c1, r1, c2, r2);
+    }));
+
+    const vList = [];
+    const map = new Map();
+    for (let r = 0; r < v.rows; r++) {
+      for (let c = 0; c < v.cols; c++) {
+        const locked = anchorSet.has(`${c},${r}`);
+        const rawIdx = v.angles[r * v.cols + c] ?? 0;
+        const ang = locked ? v.targetAngle : POL_ANGLES[rawIdx & 3];
+        const node = {
+          c, r,
+          locked,
+          targetAngle: ang,
+          animAngle: ang,
+          flash: 0,
+          matchGlow: 0
+        };
+        map.set(`${c},${r}`, node);
+        vList.push(node);
+      }
+    }
+
+    const bList = [];
+    for (let r = 0; r < v.rows; r++) {
+      for (let c = 0; c < v.cols; c++) {
+        const a = map.get(`${c},${r}`);
+        if (c + 1 < v.cols && !cutSet.has(bridgeKey(c, r, c + 1, r))) {
+          const b = map.get(`${c + 1},${r}`);
+          const d = angleDiff(a.targetAngle, b.targetAngle);
+          bList.push({ a, b, horizontal: true, diff: d, stressLevel: d === 0 ? 1 : (d === 45 ? 0.35 : 0), matchFlash: 0, breakFlash: 0 });
+        }
+        if (r + 1 < v.rows && !cutSet.has(bridgeKey(c, r, c, r + 1))) {
+          const b = map.get(`${c},${r + 1}`);
+          const d = angleDiff(a.targetAngle, b.targetAngle);
+          bList.push({ a, b, horizontal: false, diff: d, stressLevel: d === 0 ? 1 : (d === 45 ? 0.35 : 0), matchFlash: 0, breakFlash: 0 });
+        }
+      }
+    }
+    return { valves: vList, bridges: bList };
+  }
+
+  function loadVault(idx) {
+    currentVaultIdx = Math.max(0, Math.min(VAULTS.length - 1, idx));
+    const v = VAULTS[currentVaultIdx];
+    const net = buildNetwork(v);
+    valves = net.valves;
+    bridges = net.bridges;
+    movesLeft = v.moves;
+    maxMoves = v.moves;
+    turnsTaken = 0;
+    refundsEarned = 0;
+    solvedTimer = 0;
+    unlockWave = 0;
+    particles = [];
+    floatingPopups = [];
+    hoveredIdx = -1;
+    // Select first rotatable valve by default
+    selectedIdx = Math.max(0, valves.findIndex(n => !n.locked));
+    layoutBench(v.cols, v.rows);
+    updateHUD();
+  }
+
+  function startVault(idx) {
+    mode = 'playing';
+    document.getElementById('titleOverlay').classList.add('hidden');
+    document.getElementById('vaultsOverlay').classList.add('hidden');
+    document.getElementById('clearOverlay').classList.add('hidden');
+    document.getElementById('failOverlay').classList.add('hidden');
+    document.getElementById('hudTop').classList.remove('hidden');
+    document.getElementById('hudBottom').classList.remove('hidden');
+    loadVault(idx);
+  }
+
+  function initDemo() {
+    const demoSpec = {
+      cols: 4, rows: 3, targetAngle: 0,
+      anchors: [[0, 1], [3, 1]],
+      angles: [0, 1, 0, 1, 0, 2, 1, 0, 3, 0, 2, 0],
+      cutBridges: []
+    };
+    const net = buildNetwork(demoSpec);
+    demoValves = net.valves;
+    demoBridges = net.bridges;
+  }
+
+  // =========================================================================
+  // CORE MECHANIC: 45° SMOOTH ROTATION, STRESS LINES & EXACT-MATCH +1 REFUND
+  // =========================================================================
+  function rotateValve(idx, stepDir = 1) {
+    if (mode !== 'playing' || solvedTimer > 0) return;
+    if (idx < 0 || idx >= valves.length) return;
+    const node = valves[idx];
+    if (node.locked) {
+      // Gentle shake feedback on bolted anchor valve
+      node.flash = 0.6;
+      AudioFX.playBreak();
+      return;
+    }
+
+    selectedIdx = idx;
+
+    // Record exact-match status BEFORE rotating
+    const prevMatches = new Map();
+    for (const br of bridges) {
+      if (br.a === node || br.b === node) prevMatches.set(br, br.diff === 0);
+    }
+
+    // Smooth continuous 45° turn
+    node.targetAngle += stepDir * 45;
+    node.flash = 1.0;
+
+    // Every turn immediately costs -1 move
+    movesLeft -= 1;
+    turnsTaken += 1;
+
+    // Recompute all bridge angles connected to this valve
+    let newExactMatches = [];
+    let brokeMatch = false;
+    let totalMatched = 0;
+
+    for (const br of bridges) {
+      const oldDiff = br.diff;
+      br.diff = angleDiff(br.a.targetAngle, br.b.targetAngle);
+      if (br.diff === 0) totalMatched++;
+      if (br.a === node || br.b === node) {
+        const wasExact = prevMatches.get(br);
+        const nowExact = br.diff === 0;
+        if (!wasExact && nowExact) {
+          newExactMatches.push(br);
+          br.matchFlash = 1.0;
+          br.a.matchGlow = 1.0;
+          br.b.matchGlow = 1.0;
+        } else if (wasExact && !nowExact) {
+          brokeMatch = true;
+          br.breakFlash = 1.0;
+        }
+      }
+    }
+
+    // Refund STRICTLY +1 move ONLY when this turn forms an exact bridge match (diff === 0°)
+    const gotRefund = newExactMatches.length > 0;
+    if (gotRefund) {
+      movesLeft += 1;
+      refundsEarned += 1;
+      AudioFX.playMatchRefund(totalMatched);
+      triggerMoveToast('refund', '+1 MATCH');
+      screenShake = Math.max(screenShake, 2.8 + Math.min(3, newExactMatches.length));
+
+      // Burst glowing stress sparks along every newly aligned bridge
+      for (const br of newExactMatches) {
+        const pa = valveScreenPos(br.a.c, br.a.r);
+        const pb = valveScreenPos(br.b.c, br.b.r);
+        const mx = (pa.x + pb.x) * 0.5, my = (pa.y + pb.y) * 0.5;
+        const col = polColor(br.a.targetAngle).hex;
+        spawnBurst(mx, my, col, 16, 130);
+        spawnBurst(mx, my, '#ffffff', 8, 85);
+      }
+      // Show single "+1" floating badge at the rotated valve (matching strict +1 refund!)
+      const pv = valveScreenPos(node.c, node.r);
+      floatingPopups.push({
+        x: pv.x, y: pv.y - bench.step * 0.38,
+        text: '+1',
+        color: '#46f7b0',
+        life: 0.95,
+        maxLife: 0.95
+      });
+    } else if (brokeMatch) {
+      AudioFX.playBreak();
+      triggerMoveToast('spend', '-1');
+    } else {
+      AudioFX.playRotate(stepDir);
+      triggerMoveToast('spend', '-1');
+    }
+
+    updateHUD();
+
+    // Evaluate Win / Lose immediately after refund is applied
+    if (totalMatched === bridges.length && bridges.length > 0) {
+      solvedTimer = 0.001; // begin satisfying win hold
+    } else if (movesLeft <= 0) {
+      mode = 'failed';
+      AudioFX.playFail();
+      const v = VAULTS[currentVaultIdx];
+      document.getElementById('failTitle').textContent = `Vault ${String(v.id).padStart(2, '0')} Sealed`;
+      document.getElementById('failStats').textContent =
+        `Stress links aligned: ${totalMatched}/${bridges.length}   ·   Exact-match refunds: ${refundsEarned}`;
+      document.getElementById('failOverlay').classList.remove('hidden');
+    }
+  }
+
+  function triggerMoveToast(kind, text) {
+    const box = document.getElementById('moveCounterBox');
+    box.classList.remove('refund-pulse', 'spend-pulse');
+    void box.offsetWidth;
+    box.classList.add(kind === 'refund' ? 'refund-pulse' : 'spend-pulse');
+    setTimeout(() => box.classList.remove('refund-pulse', 'spend-pulse'), 260);
+
+    // Replace active toast cleanly so rapid clicks feel crisp
+    const prev = box.querySelector('.move-toast');
+    if (prev) prev.remove();
+    const t = document.createElement('div');
+    t.className = `move-toast ${kind}`;
+    t.textContent = text;
+    box.appendChild(t);
+    setTimeout(() => { if (t.parentNode) t.remove(); }, 950);
+  }
+
+  function completeVault() {
+    mode = 'cleared';
+    unlockWave = 1.0;
+    screenShake = 8;
+    AudioFX.playVaultClear();
+
+    const v = VAULTS[currentVaultIdx];
+    const ratio = movesLeft / maxMoves;
+    const stars = ratio >= 0.55 ? 3 : (ratio >= 0.25 ? 2 : 1);
+    const prev = progress[v.id];
+    if (!prev || stars > prev.stars || movesLeft > prev.bestMovesLeft) {
+      progress[v.id] = {
+        stars: Math.max(stars, prev ? prev.stars : 0),
+        bestMovesLeft: Math.max(movesLeft, prev ? prev.bestMovesLeft : 0)
+      };
+      saveProgress();
+    }
+
+    for (const br of bridges) {
+      const pa = valveScreenPos(br.a.c, br.a.r);
+      const pb = valveScreenPos(br.b.c, br.b.r);
+      spawnBurst((pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5, '#46f7b0', 12, 160);
+    }
+
+    document.getElementById('clearEyebrow').textContent =
+      currentVaultIdx === VAULTS.length - 1 ? 'Cryo Array Harmonized · All Vaults Open' : 'Containment Seal Unlocked';
+    document.getElementById('clearTitle').textContent = `Vault ${String(v.id).padStart(2, '0')} · ${v.name}`;
+    document.getElementById('clearDiamonds').innerHTML =
+      [1, 2, 3].map(i => `<span class="${i <= stars ? 'on' : ''}">◆</span>`).join('');
+    document.getElementById('clearStats').innerHTML =
+      `Moves Remaining: <strong>${movesLeft}/${maxMoves}</strong>   ·   Turns: ${turnsTaken}   ·   Refunds: +${refundsEarned}`;
+    document.getElementById('btnNextVault').textContent =
+      currentVaultIdx === VAULTS.length - 1 ? 'Back to Vault 01' : 'Next Vault';
+    document.getElementById('clearOverlay').classList.remove('hidden');
+  }
+
+  // =========================================================================
+  // HUD & VAULT DIRECTORY
+  // =========================================================================
+  function updateHUD() {
+    const v = VAULTS[currentVaultIdx];
+    document.getElementById('hudVaultCode').textContent =
+      `LEVEL ${String(v.id).padStart(2, '0')} / ${String(VAULTS.length).padStart(2, '0')}`;
+    document.getElementById('hudVaultName').textContent = v.name;
+
+    const mvEl = document.getElementById('hudMoves');
+    const box = document.getElementById('moveCounterBox');
+    mvEl.textContent = String(Math.max(0, movesLeft));
+    mvEl.classList.toggle('low', movesLeft > 1 && movesLeft <= 3);
+    mvEl.classList.toggle('critical', movesLeft <= 1);
+    box.classList.toggle('low', movesLeft > 1 && movesLeft <= 3);
+    box.classList.toggle('critical', movesLeft <= 1);
+
+    const matched = bridges.filter(b => b.diff === 0).length;
+    const brEl = document.getElementById('hudBridges');
+    brEl.textContent = `${matched}/${bridges.length}`;
+    brEl.classList.toggle('done', matched === bridges.length && bridges.length > 0);
+  }
+
+  function renderVaultGrid() {
+    const grid = document.getElementById('vaultGrid');
+    grid.innerHTML = '';
+    VAULTS.forEach((v, idx) => {
+      const p = progress[v.id];
+      const stars = p ? p.stars : 0;
+      const btn = document.createElement('button');
+      btn.className = 'vault-tile' + (idx === currentVaultIdx && mode !== 'title' ? ' current' : '') + (stars > 0 ? ' solved' : '');
+      btn.innerHTML = `
+        <div class="vt-num">VAULT ${String(v.id).padStart(2, '0')}</div>
+        <div class="vt-name">${v.name}</div>
+        <div class="vt-meta">${v.cols}×${v.rows} · ${v.moves} moves</div>
+        <div class="vt-stars">${[1, 2, 3].map(i => `<span class="${i <= stars ? 'on' : ''}">◆</span>`).join('')}</div>
+      `;
+      btn.addEventListener('click', () => {
+        AudioFX.ensure();
+        AudioFX.playRotate(1);
+        startVault(idx);
+      });
+      grid.appendChild(btn);
+    });
+  }
+
+  // =========================================================================
+  // RESIZE & GEOMETRY
+  // =========================================================================
+  function buildGrainTexture() {
+    grainCanvas = document.createElement('canvas');
+    grainCanvas.width = 256;
+    grainCanvas.height = 256;
+    const g = grainCanvas.getContext('2d');
+    for (let y = 0; y < 256; y++) {
+      const a = 0.006 + Math.random() * 0.028;
+      g.fillStyle = Math.random() > 0.5 ? `rgba(180,225,255,${a})` : `rgba(0,10,20,${a})`;
+      g.fillRect(0, y, 256, 1);
+    }
+  }
+
+  function initAtmosphere() {
+    vaporClouds = [];
+    for (let i = 0; i < 11; i++) {
+      vaporClouds.push({
+        x: Math.random(), y: Math.random(),
+        rx: 0.14 + Math.random() * 0.18, ry: 0.08 + Math.random() * 0.12,
+        vx: 0.004 + Math.random() * 0.007, alpha: 0.035 + Math.random() * 0.04,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+    iceMotes = [];
+    for (let i = 0; i < 52; i++) {
+      iceMotes.push({
+        x: Math.random(), y: Math.random(),
+        r: 0.8 + Math.random() * 1.9,
+        vx: (Math.random() - 0.5) * 0.009, vy: 0.004 + Math.random() * 0.011,
+        tw: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  function layoutBench(cols, rows) {
+    bench.cols = cols;
+    bench.rows = rows;
+    const padX = Math.max(40, viewW * 0.08);
+    const padTop = mode === 'title' ? 56 : Math.max(96, viewH * 0.14);
+    const padBottom = mode === 'title' ? 56 : Math.max(76, viewH * 0.12);
+    const availW = Math.max(240, viewW - padX * 2);
+    const availH = Math.max(200, viewH - padTop - padBottom);
+    const step = Math.floor(Math.min(availW / cols, availH / rows));
+    bench.step = Math.max(62, Math.min(step, 146));
+    bench.w = bench.step * cols;
+    bench.h = bench.step * rows;
+    bench.x = Math.round((viewW - bench.w) / 2);
+    bench.y = Math.round(padTop + (availH - bench.h) / 2);
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
+    canvas.style.width = `${viewW}px`;
+    canvas.style.height = `${viewH}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (mode === 'title') layoutBench(4, 3);
+    else {
+      const v = VAULTS[currentVaultIdx];
+      layoutBench(v.cols, v.rows);
+    }
+  }
+
+  function valveScreenPos(c, r) {
+    return {
+      x: bench.x + (c + 0.5) * bench.step,
+      y: bench.y + (r + 0.5) * bench.step
+    };
+  }
+
+  function hitTestValve(px, py) {
+    const hitR = bench.step * 0.36;
+    let best = -1, bestD = hitR;
+    for (let i = 0; i < valves.length; i++) {
+      const p = valveScreenPos(valves[i].c, valves[i].r);
+      const d = Math.hypot(px - p.x, py - p.y);
+      if (d <= bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  function spawnBurst(x, y, color, count, speed) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (0.28 + Math.random() * 0.72) * speed;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 0.4 + Math.random() * 0.45,
+        maxLife: 0.85,
+        size: 1.5 + Math.random() * 2.8,
+        color
+      });
+    }
+  }
+
+  // =========================================================================
+  // INPUT HANDLERS (Click, Right-Click, Q/E, Arrow/WASD, R, Esc, M)
+  // =========================================================================
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  canvas.addEventListener('pointermove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    if (mode !== 'playing') { hoveredIdx = -1; canvas.style.cursor = 'default'; return; }
+    const hit = hitTestValve(px, py);
+    if (hit !== hoveredIdx && hit >= 0) {
+      selectedIdx = hit;
+    }
+    hoveredIdx = hit;
+    canvas.style.cursor = (hoveredIdx >= 0 && !valves[hoveredIdx].locked) ? 'pointer' : 'default';
+  });
+
+  canvas.addEventListener('pointerdown', e => {
+    if (mode !== 'playing') return;
+    AudioFX.ensure();
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    const idx = hitTestValve(px, py);
+    if (idx < 0) return;
+    const stepDir = (e.button === 2 || e.shiftKey) ? -1 : 1;
+    rotateValve(idx, stepDir);
+  });
+
+  function moveSelection(dc, dr) {
+    if (valves.length === 0) return;
+    const v = VAULTS[currentVaultIdx];
+    const cur = valves[selectedIdx] || valves[0];
+    const nc = ((cur.c + dc) % v.cols + v.cols) % v.cols;
+    const nr = ((cur.r + dr) % v.rows + v.rows) % v.rows;
+    const ni = valves.findIndex(n => n.c === nc && n.r === nr);
+    if (ni >= 0) selectedIdx = ni;
+  }
+
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (k === 'm') {
+      document.getElementById('btnMute').click();
+      return;
+    }
+    if (k === 'escape') {
+      const vo = document.getElementById('vaultsOverlay');
+      if (!vo.classList.contains('hidden')) vo.classList.add('hidden');
+      else if (mode === 'playing' || mode === 'failed') { renderVaultGrid(); vo.classList.remove('hidden'); }
+      return;
+    }
+    if (k === 'r' && mode !== 'title') {
+      startVault(currentVaultIdx);
+      return;
+    }
+    if ((k === 'enter' || k === ' ') && mode === 'cleared') {
+      e.preventDefault();
+      document.getElementById('btnNextVault').click();
+      return;
+    }
+    if ((k === 'enter' || k === ' ') && mode === 'failed') {
+      e.preventDefault();
+      startVault(currentVaultIdx);
+      return;
+    }
+    if (mode !== 'playing') return;
+
+    if (k === 'q') {
+      e.preventDefault();
+      AudioFX.ensure();
+      rotateValve(selectedIdx, -1);
+    } else if (k === 'e') {
+      e.preventDefault();
+      AudioFX.ensure();
+      rotateValve(selectedIdx, 1);
+    } else if (k === 'arrowleft' || k === 'a') {
+      e.preventDefault(); moveSelection(-1, 0);
+    } else if (k === 'arrowright' || k === 'd') {
+      e.preventDefault(); moveSelection(1, 0);
+    } else if (k === 'arrowup' || k === 'w') {
+      e.preventDefault(); moveSelection(0, -1);
+    } else if (k === 'arrowdown' || k === 's') {
+      e.preventDefault(); moveSelection(0, 1);
+    }
+  });
+
+  // Buttons
+  document.getElementById('btnStart').addEventListener('click', () => {
+    AudioFX.ensure(); AudioFX.playRotate(1);
+    startVault(0);
+  });
+  document.getElementById('btnTitleVaults').addEventListener('click', () => {
+    AudioFX.ensure(); renderVaultGrid();
+    document.getElementById('vaultsOverlay').classList.remove('hidden');
+  });
+  document.getElementById('btnVaults').addEventListener('click', () => {
+    AudioFX.ensure(); renderVaultGrid();
+    document.getElementById('vaultsOverlay').classList.remove('hidden');
+  });
+  document.getElementById('btnCloseVaults').addEventListener('click', () => {
+    document.getElementById('vaultsOverlay').classList.add('hidden');
+  });
+  document.getElementById('btnReset').addEventListener('click', () => {
+    if (mode === 'title') return;
+    AudioFX.playRotate(-1);
+    startVault(currentVaultIdx);
+  });
+  document.getElementById('btnRetryFail').addEventListener('click', () => {
+    AudioFX.playRotate(1);
+    startVault(currentVaultIdx);
+  });
+  document.getElementById('btnFailVaults').addEventListener('click', () => {
+    document.getElementById('failOverlay').classList.add('hidden');
+    renderVaultGrid();
+    document.getElementById('vaultsOverlay').classList.remove('hidden');
+  });
+  document.getElementById('btnNextVault').addEventListener('click', () => {
+    AudioFX.playRotate(1);
+    startVault((currentVaultIdx + 1) % VAULTS.length);
+  });
+  document.getElementById('btnReplayVault').addEventListener('click', () => {
+    AudioFX.playRotate(1);
+    startVault(currentVaultIdx);
+  });
+  document.getElementById('btnMute').addEventListener('click', () => {
+    const m = AudioFX.toggleMute();
+    document.getElementById('btnMute').classList.toggle('muted', m);
+    document.getElementById('muteIcon').innerHTML = m
+      ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'
+      : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/>';
+  });
+
+  // =========================================================================
+  // RENDERING — CRYO VAULT, TRANSPARENT GLASS BRIDGES & STRESS LINES, VALVES
+  // =========================================================================
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function drawBackdrop() {
+    const g = ctx.createRadialGradient(
+      viewW * 0.5, viewH * 0.48, bench.step * 0.6,
+      viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.78
+    );
+    g.addColorStop(0, '#132a3e');
+    g.addColorStop(0.55, '#0b1826');
+    g.addColorStop(1, '#040a11');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Architectural vault bulkhead seams
+    ctx.save();
+    ctx.strokeStyle = 'rgba(110, 190, 232, 0.045)';
+    ctx.lineWidth = 1;
+    const sp = 100;
+    for (let x = (viewW % sp) * 0.5; x < viewW; x += sp) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, viewH); ctx.stroke();
+    }
+    for (let y = (viewH % sp) * 0.5; y < viewH; y += sp) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(viewW, y); ctx.stroke();
+    }
+    ctx.restore();
+
+    drawCornerFrost(0, 0, 1, 1);
+    drawCornerFrost(viewW, 0, -1, 1);
+    drawCornerFrost(0, viewH, 1, -1);
+    drawCornerFrost(viewW, viewH, -1, -1);
+  }
+
+  function drawCornerFrost(cx, cy, sx, sy) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    ctx.strokeStyle = 'rgba(175, 234, 255, 0.095)';
+    ctx.lineWidth = 1.25;
+    for (let i = 0; i < 4; i++) {
+      const a = 0.22 + (i / 3) * 1.1;
+      const len = 84 + (i % 2) * 38;
+      const ex = Math.cos(a) * len, ey = Math.sin(a) * len;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(ex, ey);
+      for (let t = 0.34; t <= 0.8; t += 0.22) {
+        const bx = ex * t, by = ey * t, bl = (1 - t) * 28;
+        ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a + 0.55) * bl, by + Math.sin(a + 0.55) * bl);
+        ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a - 0.55) * bl, by + Math.sin(a - 0.55) * bl);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawAtmosphere() {
+    ctx.save();
+    for (const v of vaporClouds) {
+      const x = v.x * viewW;
+      const y = v.y * viewH + Math.sin(time * 0.5 + v.phase) * 14;
+      const rx = v.rx * viewW;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rx);
+      g.addColorStop(0, `rgba(170, 232, 255, ${v.alpha})`);
+      g.addColorStop(1, 'rgba(170, 232, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(x, y, rx, v.ry * viewH, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const m of iceMotes) {
+      const a = 0.2 + 0.36 * (0.5 + 0.5 * Math.sin(time * 2.1 + m.tw));
+      ctx.fillStyle = `rgba(215, 246, 255, ${a})`;
+      ctx.beginPath(); ctx.arc(m.x * viewW, m.y * viewH, m.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBenchFrame() {
+    const pad = Math.max(18, bench.step * 0.22);
+    const fx = bench.x - pad, fy = bench.y - pad;
+    const fw = bench.w + pad * 2, fh = bench.h + pad * 2;
+
+    // Deep containment shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 46;
+    ctx.shadowOffsetY = 18;
+    roundRect(fx, fy, fw, fh, 22);
+    ctx.fillStyle = '#0c1824';
+    ctx.fill();
+    ctx.restore();
+
+    // Titanium outer frame
+    const fg = ctx.createLinearGradient(fx, fy, fx, fy + fh);
+    fg.addColorStop(0, '#2c4458');
+    fg.addColorStop(0.2, '#1a2c3c');
+    fg.addColorStop(0.8, '#0f1b27');
+    fg.addColorStop(1, '#1f3648');
+    roundRect(fx, fy, fw, fh, 22);
+    ctx.fillStyle = fg;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = unlockWave > 0.02
+      ? `rgba(70, 247, 176, ${0.45 + unlockWave * 0.55})`
+      : 'rgba(130, 215, 250, 0.28)';
+    ctx.stroke();
+
+    // Inner recessed cryo floor
+    roundRect(bench.x - 4, bench.y - 4, bench.w + 8, bench.h + 8, 14);
+    const ig = ctx.createRadialGradient(
+      bench.x + bench.w * 0.5, bench.y + bench.h * 0.45, bench.step * 0.4,
+      bench.x + bench.w * 0.5, bench.y + bench.h * 0.5, bench.w * 0.72
+    );
+    ig.addColorStop(0, '#102233');
+    ig.addColorStop(1, '#08121b');
+    ctx.fillStyle = ig;
+    ctx.fill();
+
+    if (grainCanvas) {
+      ctx.save();
+      roundRect(bench.x - 4, bench.y - 4, bench.w + 8, bench.h + 8, 14);
+      ctx.clip();
+      ctx.fillStyle = ctx.createPattern(grainCanvas, 'repeat');
+      ctx.fillRect(bench.x - 4, bench.y - 4, bench.w + 8, bench.h + 8);
+      ctx.restore();
+    }
+
+    // Subtle unlock glow halo
+    if (unlockWave > 0.02) {
+      ctx.save();
+      roundRect(bench.x - 4, bench.y - 4, bench.w + 8, bench.h + 8, 14);
+      ctx.strokeStyle = `rgba(70, 247, 176, ${unlockWave * 0.85})`;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = '#46f7b0';
+      ctx.shadowBlur = 28;
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      roundRect(bench.x - 4, bench.y - 4, bench.w + 8, bench.h + 8, 14);
+      ctx.strokeStyle = 'rgba(105, 195, 235, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Corner titanium mounting bolts
+    const bo = pad * 0.46;
+    ctx.fillStyle = '#0e1b27';
+    ctx.strokeStyle = 'rgba(170, 225, 250, 0.32)';
+    ctx.lineWidth = 1.1;
+    [[fx + bo, fy + bo], [fx + fw - bo, fy + bo], [fx + bo, fy + fh - bo], [fx + fw - bo, fy + fh - bo]].forEach(([bx, by]) => {
+      ctx.beginPath(); ctx.arc(bx, by, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx, by, 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = '#2d495e'; ctx.fill(); ctx.fillStyle = '#0e1b27';
+    });
+  }
+
+  // Transparent glass cryo bridge + glowing photoelastic stress lines!
+  function drawBridge(br) {
+    const pa = valveScreenPos(br.a.c, br.a.r);
+    const pb = valveScreenPos(br.b.c, br.b.r);
+    const mx = (pa.x + pb.x) * 0.5;
+    const my = (pa.y + pb.y) * 0.5;
+    const dx = pb.x - pa.x, dy = pb.y - pa.y;
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    const valveR = bench.step * 0.31;
+    const span = Math.max(10, len - valveR * 1.55);
+    const halfSpan = span * 0.5;
+    const tubeH = Math.max(16, bench.step * 0.19);
+
+    const exact = br.diff === 0;
+    const near = br.diff === 45;
+    // Live continuous alignment factor (0 = crossed 90°, 0.5 = 45°, 1 = exact 0°)
+    const liveDiff = angleDiffFloat(br.a.animAngle, br.b.animAngle);
+    const align = Math.max(0, Math.min(1, 1 - liveDiff / 90));
+    const colA = polColor(br.a.targetAngle);
+    const colB = polColor(br.b.targetAngle);
+
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(ang);
+
+    // 1. Machined glass bridge outer glow scaling smoothly with live alignment
+    if (align > 0.12) {
+      const pulse = 0.75 + 0.25 * Math.sin(time * 4.5 + br.a.c + br.b.r);
+      const glowStrength = Math.pow(align, 1.8);
+      ctx.save();
+      ctx.shadowColor = exact ? colA.hex : '#78d8ff';
+      ctx.shadowBlur = (6 + 18 * glowStrength) + br.matchFlash * 24;
+      roundRect(-halfSpan, -tubeH * 0.5, span, tubeH, 6);
+      ctx.fillStyle = `rgba(${colA.rgb[0]},${colA.rgb[1]},${colA.rgb[2]},${(0.05 + 0.26 * glowStrength) * pulse + br.matchFlash * 0.24})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Transparent borosilicate glass tube body
+    const glassGrad = ctx.createLinearGradient(0, -tubeH * 0.5, 0, tubeH * 0.5);
+    glassGrad.addColorStop(0, `rgba(215, 250, 255, ${0.14 + 0.2 * align})`);
+    glassGrad.addColorStop(0.28, 'rgba(18, 42, 62, 0.28)');
+    glassGrad.addColorStop(0.76, 'rgba(6, 16, 26, 0.44)');
+    glassGrad.addColorStop(1, `rgba(195, 242, 255, ${0.09 + 0.15 * align})`);
+    roundRect(-halfSpan, -tubeH * 0.5, span, tubeH, 6);
+    ctx.fillStyle = glassGrad;
+    ctx.fill();
+
+    // Tube top specular refraction streak
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.16 + 0.28 * align})`;
+    roundRect(-halfSpan + 4, -tubeH * 0.36, span - 8, 2.2, 1.5);
+    ctx.fill();
+
+    // Glass wall border
+    roundRect(-halfSpan, -tubeH * 0.5, span, tubeH, 6);
+    ctx.lineWidth = 1.1 + align * 0.8;
+    ctx.strokeStyle = exact ? colA.hex :
+                      br.breakFlash > 0.05 ? `rgba(255, 110, 125, ${0.4 + br.breakFlash * 0.6})` :
+                      align > 0.2 ? `rgba(${colA.rgb[0]},${colA.rgb[1]},${colA.rgb[2]},${0.22 + 0.42 * align})` :
+                      'rgba(115, 175, 210, 0.24)';
+    ctx.stroke();
+
+    // 3. GLOWING STRESS LINES INSIDE THE TRANSPARENT BRIDGE (scales continuously with align!)
+    ctx.save();
+    roundRect(-halfSpan + 1, -tubeH * 0.5 + 1, span - 2, tubeH - 2, 5);
+    ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (align > 0.18) {
+      const [rr, gg, bb] = colA.rgb;
+      const intensity = Math.max(0, (align - 0.18) / 0.82);
+      const waveAmp = tubeH * (0.14 + 0.18 * intensity);
+
+      // Continuous center stress filament (fades in smoothly as angles approach alignment!)
+      ctx.strokeStyle = exact
+        ? `rgba(245, 254, 255, ${0.72 + 0.25 * intensity})`
+        : `rgba(${rr},${gg},${bb},${0.18 + 0.5 * intensity})`;
+      ctx.lineWidth = 1.1 + 1.4 * intensity + br.matchFlash * 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-halfSpan, 0);
+      ctx.lineTo(halfSpan, 0);
+      ctx.stroke();
+
+      // Dynamic sinusoidal photoelastic interference stress waves
+      const layers = align > 0.72 ? 2 : 1;
+      for (let layer = 0; layer < layers; layer++) {
+        const sign = layer === 0 ? 1 : -1;
+        const hueShift = layer === 0
+          ? `rgba(${rr},${gg},${bb},${0.25 + 0.65 * intensity})`
+          : `hsla(${(time * 90 + (br.a.c + br.b.r) * 40) % 360}, 95%, 68%, ${0.6 * intensity})`;
+        ctx.strokeStyle = hueShift;
+        ctx.lineWidth = 1.2 + 0.9 * intensity;
+        ctx.beginPath();
+        const segs = 22;
+        for (let s = 0; s <= segs; s++) {
+          const t = s / segs;
+          const x = -halfSpan + t * span;
+          const env = Math.sin(t * Math.PI);
+          const y = Math.sin(t * Math.PI * 3.5 - time * (5 + 3.5 * intensity) * sign) * waveAmp * env * sign;
+          if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // Isochromatic vertical stress bands drifting inward from both valves
+      if (exact || align > 0.85) {
+        const bandCount = 5;
+        for (let i = 0; i < bandCount; i++) {
+          const p = ((time * 0.75 + i / bandCount) % 1);
+          const x1 = -halfSpan + p * halfSpan;
+          const x2 = halfSpan - p * halfSpan;
+          const alpha = Math.sin(p * Math.PI) * 0.55 * intensity;
+          ctx.strokeStyle = `rgba(${rr},${gg},${bb},${alpha})`;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(x1, -tubeH * 0.45); ctx.lineTo(x1, tubeH * 0.45);
+          ctx.moveTo(x2, -tubeH * 0.45); ctx.lineTo(x2, tubeH * 0.45);
+          ctx.stroke();
+        }
+      }
+
+      // Radiant center lock flare diamond on exact match
+      if (exact) {
+        const flare = 5 + Math.sin(time * 7) * 1.4 + br.matchFlash * 7;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(0, -flare * 0.6); ctx.lineTo(flare, 0);
+        ctx.lineTo(0, flare * 0.6); ctx.lineTo(-flare, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (near) {
+      const flicker = 0.25 + 0.2 * Math.sin(time * 6.5 + br.a.c * 2);
+      const grad = ctx.createLinearGradient(-halfSpan, 0, halfSpan, 0);
+      grad.addColorStop(0, `rgba(${colA.rgb[0]},${colA.rgb[1]},${colA.rgb[2]},${flicker})`);
+      grad.addColorStop(0.5, `rgba(170, 225, 255, ${flicker * 0.6})`);
+      grad.addColorStop(1, `rgba(${colB.rgb[0]},${colB.rgb[1]},${colB.rgb[2]},${flicker})`);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -time * 24;
+      ctx.beginPath(); ctx.moveTo(-halfSpan, 0); ctx.lineTo(halfSpan, 0); ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      // Crossed (90° extinction): tiny frosted X in the center of the bridge
+      ctx.strokeStyle = br.breakFlash > 0.05
+        ? `rgba(255, 100, 118, ${0.4 + br.breakFlash * 0.6})`
+        : 'rgba(140, 185, 210, 0.24)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-4, -4); ctx.lineTo(4, 4);
+      ctx.moveTo(4, -4); ctx.lineTo(-4, 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 4. End metallic collar clamps gripping each valve port
+    ctx.fillStyle = exact ? '#2b5268' : '#1b2e40';
+    ctx.strokeStyle = exact ? colA.hex : 'rgba(130, 195, 228, 0.35)';
+    ctx.lineWidth = 1;
+    roundRect(-halfSpan - 1, -tubeH * 0.56, 6, tubeH * 1.12, 2); ctx.fill(); ctx.stroke();
+    roundRect(halfSpan - 5, -tubeH * 0.56, 6, tubeH * 1.12, 2); ctx.fill(); ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Rotating Cross-Filter Frost-Valve!
+  function drawValve(node, isSelected, isHovered) {
+    const p = valveScreenPos(node.c, node.r);
+    const rad = bench.step * 0.315;
+    const col = polColor(node.targetAngle);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Selected valve reticle (tells keyboard Q/E players which valve turns!)
+    if (isSelected && mode === 'playing') {
+      const rSel = rad + 9 + Math.sin(time * 4.5) * 1.6;
+      ctx.save();
+      ctx.strokeStyle = node.locked ? 'rgba(165, 200, 220, 0.5)' : 'rgba(56, 232, 255, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const a0 = i * Math.PI * 0.5 + 0.32;
+        const a1 = (i + 1) * Math.PI * 0.5 - 0.32;
+        ctx.beginPath(); ctx.arc(0, 0, rSel, a0, a1); ctx.stroke();
+      }
+      // Subtle Q / E key hints flanking the active rotatable valve
+      if (!node.locked && bench.step >= 82) {
+        ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(165, 232, 255, 0.72)';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Q', -rad - 17, 0);
+        ctx.fillText('E', rad + 17, 0);
+      }
+      ctx.restore();
+    } else if (isHovered && !node.locked && mode === 'playing') {
+      ctx.beginPath(); ctx.arc(0, 0, rad + 6, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(130, 225, 255, 0.42)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // Match resonance halo
+    if (node.matchGlow > 0.02) {
+      const hg = ctx.createRadialGradient(0, 0, rad * 0.4, 0, 0, rad * 1.5);
+      hg.addColorStop(0, `rgba(${col.rgb[0]},${col.rgb[1]},${col.rgb[2]},${0.42 * node.matchGlow})`);
+      hg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.arc(0, 0, rad * 1.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Valve outer recessed socket shadow
+    ctx.beginPath(); ctx.arc(0, 0, rad + 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(3, 9, 15, 0.78)';
+    ctx.fill();
+
+    // Stationary machined titanium bezel
+    const bez = ctx.createRadialGradient(-rad * 0.28, -rad * 0.28, rad * 0.1, 0, 0, rad);
+    bez.addColorStop(0, node.locked ? '#3e5466' : '#324d63');
+    bez.addColorStop(1, '#101d29');
+    ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.fillStyle = bez;
+    ctx.fill();
+    ctx.lineWidth = node.locked ? 2.4 : 2.1;
+    ctx.strokeStyle = node.locked ? '#d9ecf7' : col.hex;
+    ctx.stroke();
+
+    // Stationary 45° calibration ticks around bezel
+    ctx.save();
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI * 0.25;
+      ctx.strokeStyle = (i % 2 === 0) ? 'rgba(200, 236, 255, 0.45)' : 'rgba(130, 195, 228, 0.25)';
+      ctx.lineWidth = (i % 2 === 0) ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (rad - 4.5), Math.sin(a) * (rad - 4.5));
+      ctx.lineTo(Math.cos(a) * (rad - 0.5), Math.sin(a) * (rad - 0.5));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Inner rotating CROSS-FILTER crystal assembly (smooth continuous animAngle!)
+    ctx.save();
+    ctx.rotate(-node.animAngle * Math.PI / 180);
+
+    const inner = rad * 0.76;
+    ctx.beginPath(); ctx.arc(0, 0, inner, 0, Math.PI * 2);
+    const glass = ctx.createRadialGradient(0, 0, 2, 0, 0, inner);
+    glass.addColorStop(0, `rgba(${col.rgb[0]},${col.rgb[1]},${col.rgb[2]},0.24)`);
+    glass.addColorStop(1, 'rgba(8, 22, 34, 0.85)');
+    ctx.fillStyle = glass;
+    ctx.fill();
+    ctx.clip();
+
+    // Secondary cross-filter frost vane (90° perpendicular to primary axis)
+    ctx.strokeStyle = 'rgba(180, 230, 255, 0.22)';
+    ctx.lineWidth = 1.1;
+    for (let ox = -inner; ox <= inner; ox += 8) {
+      ctx.beginPath(); ctx.moveTo(ox, -inner); ctx.lineTo(ox, inner); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(205, 240, 255, 0.36)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(0, -inner); ctx.lineTo(0, inner); ctx.stroke();
+
+    // Primary crystal polarizer grate lines
+    ctx.strokeStyle = col.hex;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.7;
+    for (let oy = -inner; oy <= inner; oy += 6.5) {
+      ctx.beginPath(); ctx.moveTo(-inner, oy); ctx.lineTo(inner, oy); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Luminous primary cross-filter blade axis
+    ctx.shadowColor = col.hex;
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = '#f4fcff';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-inner + 2, 0); ctx.lineTo(inner - 2, 0); ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Center valve hub jewel
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(4, rad * 0.16), 0, Math.PI * 2);
+    ctx.fillStyle = node.locked ? '#e8f5ff' : col.hex;
+    ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(2, rad * 0.08), 0, Math.PI * 2);
+    ctx.fillStyle = '#071724';
+    ctx.fill();
+
+    ctx.restore();
+
+    // Rotating axis pointer pips on outer bezel
+    ctx.save();
+    ctx.rotate(-node.animAngle * Math.PI / 180);
+    ctx.fillStyle = col.hex;
+    ctx.beginPath(); ctx.arc(rad - 0.8, 0, 3.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(-rad + 0.8, 0, 3.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // Bolted anchor corner clamps (shows locked reference valves clearly)
+    if (node.locked) {
+      ctx.fillStyle = '#eef8ff';
+      ctx.strokeStyle = '#0c1f30';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI * 0.5 + Math.PI * 0.25;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * (rad + 0.5), Math.sin(a) * (rad + 0.5), 3.1, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+      }
+    }
+
+    // Crisp degree pill below valve (with vector lock dot instead of emoji!)
+    const degTxt = `${mod180(node.targetAngle)}°`;
+    ctx.font = '700 8.5px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const textW = ctx.measureText(degTxt).width;
+    const extraW = node.locked ? 9 : 0;
+    const bw = Math.max(26, textW + 10 + extraW);
+    roundRect(-bw * 0.5, rad + 4, bw, 13, 6);
+    ctx.fillStyle = 'rgba(6, 15, 24, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = node.locked ? 'rgba(220, 240, 255, 0.72)' : col.hex;
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+    if (node.locked) {
+      ctx.fillStyle = '#eef8ff';
+      ctx.beginPath();
+      ctx.arc(-bw * 0.5 + 6.5, rad + 10.5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText(degTxt, 3.5, rad + 10.5);
+    } else {
+      ctx.fillStyle = col.hex;
+      ctx.fillText(degTxt, 0, rad + 10.5);
+    }
+
+    // Rotation ripple ring
+    if (node.flash > 0.02) {
+      ctx.beginPath();
+      ctx.arc(0, 0, rad + (1 - node.flash) * 16, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${col.rgb[0]},${col.rgb[1]},${col.rgb[2]},${node.flash * 0.65})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawParticlesAndPopups() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of particles) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a + 0.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = '800 15px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const fp of floatingPopups) {
+      const a = Math.max(0, fp.life / fp.maxLife);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#031520';
+      ctx.fillText(fp.text, fp.x + 1, fp.y + 1);
+      ctx.fillStyle = fp.color;
+      ctx.shadowColor = fp.color;
+      ctx.shadowBlur = 12;
+      ctx.fillText(fp.text, fp.x, fp.y);
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // MAIN ANIMATION LOOP
+  // =========================================================================
+  function update(dt) {
+    time += dt;
+
+    for (const v of vaporClouds) {
+      v.x += v.vx * dt;
+      if (v.x > 1.3) v.x = -0.3;
+    }
+    for (const m of iceMotes) {
+      m.x += m.vx * dt; m.y += m.vy * dt;
+      if (m.y > 1.05) { m.y = -0.05; m.x = Math.random(); }
+      if (m.x > 1.05) m.x = -0.05;
+      if (m.x < -0.05) m.x = 1.05;
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= 0.93; p.vy *= 0.93;
+    }
+
+    for (let i = floatingPopups.length - 1; i >= 0; i--) {
+      const fp = floatingPopups[i];
+      fp.life -= dt;
+      fp.y -= 32 * dt;
+      if (fp.life <= 0) floatingPopups.splice(i, 1);
+    }
+
+    if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 22);
+    if (unlockWave > 0) unlockWave = Math.max(0, unlockWave - dt * 0.6);
+
+    if (mode === 'title') {
+      demoTimer += dt;
+      if (demoTimer > 0.95) {
+        demoTimer = 0;
+        const rotNodes = demoValves.filter(n => !n.locked);
+        const pick = rotNodes[demoStep % rotNodes.length];
+        demoStep++;
+        pick.targetAngle += 45;
+        pick.flash = 0.85;
+        for (const br of demoBridges) {
+          const prev = br.diff;
+          br.diff = angleDiff(br.a.targetAngle, br.b.targetAngle);
+          if (prev !== 0 && br.diff === 0) br.matchFlash = 1.0;
+        }
+      }
+      for (const n of demoValves) {
+        n.animAngle += (n.targetAngle - n.animAngle) * Math.min(1, dt * 11);
+        if (n.flash > 0) n.flash = Math.max(0, n.flash - dt * 2.5);
+      }
+      for (const br of demoBridges) {
+        if (br.matchFlash > 0) br.matchFlash = Math.max(0, br.matchFlash - dt * 2.0);
+      }
+      return;
+    }
+
+    // Smooth continuous spring-damped 45° rotation for every valve
+    for (const n of valves) {
+      n.animAngle += (n.targetAngle - n.animAngle) * Math.min(1, dt * 14);
+      if (Math.abs(n.targetAngle - n.animAngle) < 0.05) n.animAngle = n.targetAngle;
+      if (n.flash > 0) n.flash = Math.max(0, n.flash - dt * 2.8);
+      if (n.matchGlow > 0) n.matchGlow = Math.max(0, n.matchGlow - dt * 1.4);
+    }
+    for (const br of bridges) {
+      if (br.matchFlash > 0) br.matchFlash = Math.max(0, br.matchFlash - dt * 2.0);
+      if (br.breakFlash > 0) br.breakFlash = Math.max(0, br.breakFlash - dt * 2.4);
+    }
+
+    if (mode === 'playing' && solvedTimer > 0) {
+      solvedTimer += dt;
+      if (solvedTimer >= 0.45) {
+        solvedTimer = 0;
+        completeVault();
+      }
+    }
+  }
+
+  function render() {
+    ctx.save();
+    if (screenShake > 0.1) {
+      ctx.translate((Math.random() - 0.5) * screenShake * 1.4, (Math.random() - 0.5) * screenShake * 1.4);
+    }
+
+    drawBackdrop();
+    drawAtmosphere();
+    drawBenchFrame();
+
+    const drawBridges = mode === 'title' ? demoBridges : bridges;
+    const drawValves = mode === 'title' ? demoValves : valves;
+
+    // Bridges beneath valves so tubes seat cleanly into valve collars
+    for (const br of drawBridges) drawBridge(br);
+    for (let i = 0; i < drawValves.length; i++) {
+      drawValve(drawValves[i], mode === 'playing' && i === selectedIdx, mode === 'playing' && i === hoveredIdx);
+    }
+
+    drawParticlesAndPopups();
+    ctx.restore();
+  }
+
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // =========================================================================
+  // BOOT
+  // =========================================================================
+  buildGrainTexture();
+  initAtmosphere();
+  initDemo();
+  resize();
+  window.addEventListener('resize', resize);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
