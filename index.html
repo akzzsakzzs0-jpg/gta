@@ -1755,12 +1755,22 @@
     }
     ctx.restore();
 
-    // 4. End metallic collar clamps gripping each valve port
+    // 4. End metallic collar clamps with live angle-colored optical port LEDs
     ctx.fillStyle = exact ? '#2b5268' : '#1b2e40';
-    ctx.strokeStyle = exact ? colA.hex : 'rgba(130, 195, 228, 0.35)';
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = exact ? colA.hex : `rgba(${colA.rgb[0]},${colA.rgb[1]},${colA.rgb[2]},0.62)`;
     roundRect(-halfSpan - 1, -tubeH * 0.56, 6, tubeH * 1.12, 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = exact ? colB.hex : `rgba(${colB.rgb[0]},${colB.rgb[1]},${colB.rgb[2]},0.62)`;
     roundRect(halfSpan - 5, -tubeH * 0.56, 6, tubeH * 1.12, 2); ctx.fill(); ctx.stroke();
+
+    // Inner optical emitter pips inside each bridge collar
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = colA.hex;
+    ctx.beginPath(); ctx.arc(-halfSpan + 2, 0, exact ? 2.6 : 1.9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = colB.hex;
+    ctx.beginPath(); ctx.arc(halfSpan - 2, 0, exact ? 2.6 : 1.9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
 
     ctx.restore();
   }
